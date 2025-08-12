@@ -10,9 +10,9 @@ class Image extends Model
     use HasFactory;
 
     protected $fillable = [
-        'ref1',  // 自分のポジション
-        'ref2',  // 相手のポジション
-        'ref3',  // アクション
+        'ref1',  // アクション
+        'ref2',  // 自分のポジション
+        'ref3',  // 相手のポジション
         'path',  // 保存された画像パス（例: uploads/xxx.jpg）
     ];
 }

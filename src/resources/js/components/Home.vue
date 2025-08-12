@@ -1,44 +1,78 @@
 <template>
     <div>
-        <h2>レンジ表</h2>
-
+        <!-- レンジ表 + 自分のポジション + 相手のポジション を横並び -->
         <div
             style="
                 display: flex;
-                gap: 12px;
-                align-items: center;
-                margin-bottom: 12px;
+                align-items: flex-start;
+                gap: 24px;
+                margin-bottom: 16px;
+                flex-wrap: wrap;
             "
         >
-            <label>
-                自分のポジション
-                <select v-model.number="myPos">
-                    <option
-                        v-for="(label, v) in positions"
-                        :key="'my-' + v"
-                        :value="Number(v)"
-                    >
-                        {{ v }} ({{ label }})
-                    </option>
-                </select>
-            </label>
+            <!-- 左端にレンジ表 -->
+            <h2 style="margin: 0; align-self: center">レンジ表</h2>
 
-            <label>
-                相手のポジション
-                <select v-model.number="oppPos">
-                    <option
-                        v-for="(label, v) in positions"
-                        :key="'opp-' + v"
-                        :value="Number(v)"
-                    >
-                        {{ v }} ({{ label }})
-                    </option>
-                </select>
-            </label>
+            <!-- 自分のポジション（ラジオ） -->
+            <fieldset
+                style="
+                    border: 1px solid #ddd;
+                    padding: 12px;
+                    border-radius: 8px;
+                "
+            >
+                <legend>自分のポジション</legend>
+                <label
+                    v-for="pos in positionListDesc"
+                    :key="'my-' + pos.value"
+                    style="
+                        margin-right: 12px;
+                        display: inline-flex;
+                        align-items: center;
+                        gap: 6px;
+                    "
+                >
+                    <input
+                        type="radio"
+                        name="myPos"
+                        :value="pos.value"
+                        v-model.number="myPos"
+                    />
+                    <span>{{ pos.label }}</span>
+                </label>
+            </fieldset>
 
-            <button @click="fetchByPositions">決定</button>
+            <!-- 相手のポジション（ラジオ） -->
+            <fieldset
+                style="
+                    border: 1px solid #ddd;
+                    padding: 12px;
+                    border-radius: 8px;
+                "
+            >
+                <legend>相手のポジション</legend>
+                <label
+                    v-for="pos in positionListDesc"
+                    :key="'opp-' + pos.value"
+                    style="
+                        margin-right: 12px;
+                        display: inline-flex;
+                        align-items: center;
+                        gap: 6px;
+                    "
+                >
+                    <input
+                        type="radio"
+                        name="oppPos"
+                        :value="pos.value"
+                        v-model.number="oppPos"
+                    />
+                    <span>{{ pos.label }}</span>
+                </label>
+            </fieldset>
         </div>
 
+        <!-- 画像表示部分 -->
         <div v-if="images.length">
             <div
                 v-for="img in images"
@@ -55,7 +89,7 @@
                 <img
                     :src="storageUrl(img.path)"
                     :alt="`${actionLabel(img.ref1)}`"
-                    style="max-width: 800px; height: auto"
+                    style="max-width: 680px; height: auto; flex-shrink: 0"
                 />
                 <div>
                     <p>アクション: {{ actionLabel(img.ref1) }}</p>
@@ -69,7 +103,7 @@
 </template>
 
 <script setup>
-import { ref } from "vue";
+import { ref, watch, computed } from "vue";
 import axios from "axios";
 
 const images = ref([]);
@@ -83,6 +117,13 @@ const positions = {
     6: "UTG",
 };
 
+// 表示専用：value の降順（6→1）
+const positionListDesc = computed(() =>
+    Object.entries(positions)
+        .map(([value, label]) => ({ value: Number(value), label }))
+        .sort((a, b) => b.value - a.value)
+);
+
 const myPos = ref(1);
 const oppPos = ref(1);
 
@@ -91,43 +132,44 @@ function actionLabel(ref1) {
     return v === 1 ? "OPEN" : `Facing${v}BET`;
 }
 function positionLabel(v) {
-    return `${v} (${positions[v] ?? "不明"})`;
+    return positions[v] ?? "不明";
 }
-
-// 画像の公開は storage:link 済み前提
 function storageUrl(path) {
-    // そのまま相対でOK（Viteのプロキシを設定していない場合は、下コメントのAPI_ORIGIN版を使用）
     return `/storage/${path}`;
 }
 
 async function fetchByPositions() {
     try {
-        // 1) 返すべき ref1 をフロントで決める
-        const ref1s =
+        // ルール: my<opp -> [1,3,5], my>opp -> [1,2,4], equal -> [1]
+        let order =
             myPos.value > oppPos.value
                 ? [1, 3, 5]
                 : myPos.value < oppPos.value
                 ? [1, 2, 4]
-                : [1]; // 同値は OPEN のみ
+                : [1];
 
-        // 2) show にクエリで渡す（ref1[] を繰り返しで付与）
+        // 自分のポジションがBB（1）の場合はOPEN（1）を除外
+        if (myPos.value === 1) {
+            order = order.filter((v) => v !== 1);
+        }
+
         const qs = new URLSearchParams();
-        ref1s.forEach((v) => qs.append("ref1[]", v));
+        order.forEach((v) => qs.append("ref1[]", v));
         qs.append("ref2", myPos.value);
         qs.append("ref3", oppPos.value);
 
-        // ★ここを追加：実際に叩くURLをログに出す
         const url = `/images/show?${qs.toString()}`;
-        console.log("GET", url); // 例: /images/show?ref1[]=1&ref1[]=3&ref1[]=5&ref2=1&ref3=6
-
-        // 3) リクエスト実行
         const { data } = await axios.get(url);
-        console.log("RESULT", data); // 返ってきた配列も見ておくと便利
-        images.value = data;
+
+        images.value = [...data].sort(
+            (a, b) => order.indexOf(a.ref1) - order.indexOf(b.ref1)
+        );
     } catch (e) {
         console.error(e);
         images.value = [];
-        alert("画像取得に失敗しました");
     }
 }
+
+// ラジオ変更のたびに即取得（初回も即実行）
+watch([myPos, oppPos], fetchByPositions, { immediate: true });
 </script>
